@@ -2,17 +2,17 @@ const base = new URL(self.registration.scope);
 const sessions = new Map();
 const decoder = new TextDecoder();
 const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function importSession(token, raw) {
+async function importSession(token, raw, owner) {
   const key = await crypto.subtle.importKey('raw', decode(raw), 'AES-GCM', false, ['decrypt']);
   const bytes = new Uint8Array(await (await fetch(new URL('manifest.bin', base), {cache:'no-store'})).arrayBuffer());
   const manifest = JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))));
-  sessions.set(token, {key, manifest});
+  sessions.set(token, {key, manifest, owners:new Set([owner])});
 }
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
   if (event.data?.type === 'unlock') {
-    event.waitUntil(importSession(event.data.token, event.data.key).then(() => event.ports[0]?.postMessage({ok:true}), () => event.ports[0]?.postMessage({ok:false})));
+    event.waitUntil(importSession(event.data.token, event.data.key, event.source.id).then(() => event.ports[0]?.postMessage({ok:true}), () => event.ports[0]?.postMessage({ok:false})));
   } else if (event.data?.type === 'lock') { sessions.delete(event.data.token); event.ports[0]?.postMessage({ok:true}); }
 });
 const bridge = `<script>(()=>{const token=location.pathname.split('/').slice(-2)[0];navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.type==='key-request'&&e.data.token===token){const key=sessionStorage.getItem('verulam-key');if(key)e.ports[0].postMessage({key})}});document.addEventListener('click',async e=>{if(!e.target.closest('#signout-btn'))return;e.preventDefault();e.stopImmediatePropagation();sessionStorage.removeItem('verulam-key');sessionStorage.removeItem('verulam-token');await fetch('../../__logout?session='+encodeURIComponent(token),{method:'POST'}).catch(()=>{});location.href='../../';},true)})()</script>`;
@@ -22,7 +22,7 @@ async function recover(token) {
   for (const client of clients) {
     if (!new URL(client.url).pathname.includes('/view/'+token+'/')) continue;
     const key = await new Promise(resolve => {const c = new MessageChannel();const timer = setTimeout(()=>resolve(null),1000);c.port1.onmessage = e => {clearTimeout(timer);resolve(e.data?.key)};client.postMessage({type:'key-request',token},[c.port2]);});
-    if (key) {try {await importSession(token,key);return sessions.get(token)} catch (_) {}}
+    if (key) {try {await importSession(token,key,client.id);return sessions.get(token)} catch (_) {}}
   }
   return null;
 }
@@ -45,7 +45,8 @@ self.addEventListener('fetch', event => {
  if (!path.startsWith('view/')) return;
  event.respondWith((async()=>{
   const parts = path.split('/'); const token = parts[1]; const relative = parts.slice(2).map(decodeURIComponent).join('/') || 'index.html';
-  const session = await recover(token); if (!session) return Response.redirect(base.href,302);
+  const session = await recover(token); if (!session || !session.owners.has(event.clientId)) return Response.redirect(base.href,302);
+  if (event.resultingClientId) session.owners.add(event.resultingClientId);
   const entry = session.manifest[relative]; if (!entry) return new Response('Not found',{status:404});
   const encrypted = new Uint8Array(await (await fetch(new URL('objects/'+entry.object,base),{cache:'no-store'})).arrayBuffer());
   let bytes = new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},session.key,encrypted.slice(12)));
