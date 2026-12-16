@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Verulam Demos</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#07080a;color:#eceae4;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}form{width:min(340px,calc(100vw - 32px));display:grid;gap:14px}.mark{width:34px;height:34px;display:grid;place-items:center;margin-bottom:4px;font-size:30px;font-weight:600}h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.02em}p{margin:0;font-size:13.5px;color:#8a8f94;line-height:1.45}input{width:100%;height:42px;padding:0 13px;border-radius:10px;border:1px solid rgba(236,234,228,.18);background:#111317;color:#eceae4;font-size:14px;outline:none}input:focus{border-color:rgba(236,234,228,.55)}button{height:40px;border:0;border-radius:999px;background:#eceae4;color:#07080a;font-size:13.5px;font-weight:600;cursor:pointer}button:hover{background:#fff}.err{font-size:12.5px;color:#e87373;min-height:18px}</style></head>
+<body><form id="f"><div class="mark" aria-hidden="true">V</div><h1>Verulam Demos</h1><p>Enter the password to view recorded Verulam instrument demos and benchmarks.</p><input id="p" type="password" placeholder="Password" autocomplete="current-password" autofocus required><button type="submit">Continue</button><div class="err" id="e" role="alert"></div></form>
+<script>
+const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const encode = a => btoa(String.fromCharCode(...new Uint8Array(a)));
+const send = (worker, data) => new Promise((resolve, reject) => { const c = new MessageChannel(); const t = setTimeout(() => reject(new Error('Service worker timeout')), 15000); c.port1.onmessage = e => {clearTimeout(t); e.data.ok ? resolve() : reject(new Error('Service worker failed'));}; worker.postMessage(data, [c.port2]); });
+document.getElementById('f').addEventListener('submit', async e => {
+ e.preventDefault(); const error = document.getElementById('e'); error.textContent = ''; const button = e.target.querySelector('button'); button.disabled = true;
+ try {
+  const config = await (await fetch('config.json', {cache:'no-store'})).json();
+  const password = new TextEncoder().encode(document.getElementById('p').value);
+  const material = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(config.salt),iterations:600000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},true,['decrypt']);
+  const encrypted = new Uint8Array(await (await fetch('manifest.bin',{cache:'no-store'})).arrayBuffer());
+  try { await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},key,encrypted.slice(12)); } catch (_) { error.textContent = 'Incorrect password'; return; }
+  const raw = encode(await crypto.subtle.exportKey('raw',key));
+  const reg = await navigator.serviceWorker.register('sw.js', {scope:'./'}); await navigator.serviceWorker.ready;
+  const worker = reg.active || navigator.serviceWorker.controller; if (!worker) throw Error('Service worker unavailable');
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+  await send(worker,{type:'unlock',key:raw,token}); sessionStorage.setItem('verulam-key',raw); sessionStorage.setItem('verulam-token',token); document.getElementById('p').value='';
+  location.href = 'view/'+token+'/index.html';
+ } catch (_) { error.textContent = 'Unable to open the demos. Please try again.'; } finally {button.disabled=false;}
+});
+</script></body></html>
