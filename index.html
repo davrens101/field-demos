@@ -6,6 +6,28 @@
 const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const encode = a => btoa(String.fromCharCode(...new Uint8Array(a)));
 const send = (worker, data) => new Promise((resolve, reject) => { const c = new MessageChannel(); const t = setTimeout(() => reject(new Error('Service worker timeout')), 15000); c.port1.onmessage = e => {clearTimeout(t); e.data.ok ? resolve() : reject(new Error('Service worker failed'));}; worker.postMessage(data, [c.port2]); });
+async function controllingWorker() {
+ const sw = navigator.serviceWorker;
+ if (!sw) throw new Error('Service workers unavailable');
+ const registration = await sw.register('sw.js', {scope:'./'});
+ const controller = () => sw.controller === registration.active ? sw.controller : null;
+ const current = controller();
+ if (current) return current;
+ return new Promise((resolve, reject) => {
+  const timer = setTimeout(() => {
+   sw.removeEventListener('controllerchange', changed);
+   reject(new Error('Service worker did not take control'));
+  }, 5000);
+  function changed() {
+   const worker = controller();
+   if (!worker) return;
+   clearTimeout(timer);
+   sw.removeEventListener('controllerchange', changed);
+   resolve(worker);
+  }
+  sw.addEventListener('controllerchange', changed);
+ });
+}
 document.getElementById('f').addEventListener('submit', async e => {
  e.preventDefault(); const error = document.getElementById('e'); error.textContent = ''; const button = e.target.querySelector('button'); button.disabled = true;
  try {
@@ -16,8 +38,9 @@ document.getElementById('f').addEventListener('submit', async e => {
   const encrypted = new Uint8Array(await (await fetch('manifest.bin',{cache:'no-store'})).arrayBuffer());
   try { await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},key,encrypted.slice(12)); } catch (_) { error.textContent = 'Incorrect password'; return; }
   const raw = encode(await crypto.subtle.exportKey('raw',key));
-  const reg = await navigator.serviceWorker.register('sw.js', {scope:'./'}); await navigator.serviceWorker.ready;
-  const worker = reg.active || navigator.serviceWorker.controller; if (!worker) throw Error('Service worker unavailable');
+  let worker;
+  try { worker = await controllingWorker(); }
+  catch (_) { error.textContent = 'Allow service workers in your browser to open the demos.'; return; }
   const token = Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   await send(worker,{type:'unlock',key:raw,token}); sessionStorage.setItem('verulam-key',raw); sessionStorage.setItem('verulam-token',token); document.getElementById('p').value='';
   location.href = 'view/'+token+'/index.html';
