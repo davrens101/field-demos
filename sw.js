@@ -15,25 +15,7 @@ self.addEventListener('message', event => {
     event.waitUntil(importSession(event.data.token, event.data.key, event.source.id).then(() => event.ports[0]?.postMessage({ok:true}), () => event.ports[0]?.postMessage({ok:false})));
   } else if (event.data?.type === 'lock') { sessions.delete(event.data.token); event.ports[0]?.postMessage({ok:true}); }
 });
-const bridge = `<script>(()=>{
-  const at=location.pathname.indexOf('/view/'), root=location.pathname.slice(0,at+1), token=location.pathname.slice(at+6).split('/')[0];
-  navigator.serviceWorker.addEventListener('message',e=>{
-    if(e.data?.type!=='key-request'||e.data.token!==token)return;
-    const key=sessionStorage.getItem('verulam-key');
-    if(key)e.ports[0].postMessage({key});
-  });
-  document.addEventListener('click',async e=>{
-    const button=e.target.closest('#signout-btn,[data-ml-signout]');
-    if(!button)return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    button.disabled=true;
-    sessionStorage.removeItem('verulam-key');
-    sessionStorage.removeItem('verulam-token');
-    await fetch(root+'__logout?session='+encodeURIComponent(token),{method:'POST'}).catch(()=>{});
-    location.replace(root);
-  },true);
-})()</script>`;
+const bridge = `<script>(()=>{const at=location.pathname.indexOf('/view/'),root=location.pathname.slice(0,at+1),token=location.pathname.slice(at+6).split('/')[0];navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.type==='key-request'&&e.data.token===token){const key=sessionStorage.getItem('verulam-key');if(key)e.ports[0].postMessage({key})}});document.addEventListener('click',async e=>{if(!e.target.closest('#signout-btn'))return;e.preventDefault();e.stopImmediatePropagation();sessionStorage.removeItem('verulam-key');sessionStorage.removeItem('verulam-token');await fetch(root+'__logout?session='+encodeURIComponent(token),{method:'POST'}).catch(()=>{});location.href=root;},true)})()</script>`;
 async function recover(token) {
   if (sessions.has(token)) return sessions.get(token);
   const clients = await self.clients.matchAll({type:'window',includeUncontrolled:true});

@@ -1,12 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Verulam | Magnet lab demos</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0a'/%3E%3Cpath d='m8 8 8 17 8-17' fill='none' stroke='%23fff' stroke-width='2.5'/%3E%3C/svg%3E">
-<style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#090909;color:#f1f1f1;font-family:"Inter Tight",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-form{width:min(360px,calc(100% - 40px));display:grid;gap:16px}.mark{font-size:30px;font-weight:650}h1{margin:0;font-size:clamp(26px,5vw,32px);line-height:1.1;letter-spacing:-.04em}p{margin:0;color:#aaa;line-height:1.45}label{display:grid;gap:8px;font-size:14px}
-input,button{min-height:44px;font:inherit}input{width:100%;padding:0 13px;border-radius:8px;border:1px solid #525252;background:#151515;color:inherit}button{border:0;border-radius:999px;background:#efefef;color:#090909;font-size:14px;font-weight:650;cursor:pointer}button:hover{background:#fff}button:disabled{opacity:.6;cursor:wait}input:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:3px}.err{font-size:13px;color:#f3abab;min-height:20px}
-</style></head>
-<body><form id="f"><div class="mark" aria-hidden="true">V</div><h1>Magnet lab demos</h1><p>Enter the password to view simulated instrument runs, replays, and benchmark comparisons.</p><label for="p">Demo password<input id="p" type="password" autocomplete="current-password" autofocus required></label><button type="submit">Open demos</button><div class="err" id="e" role="alert"></div></form>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Verulam Demos</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#07080a;color:#eceae4;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}form{width:min(340px,calc(100vw - 32px));display:grid;gap:14px}.mark{width:34px;height:34px;display:grid;place-items:center;margin-bottom:4px;font-size:30px;font-weight:600}h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.02em}p{margin:0;font-size:13.5px;color:#8a8f94;line-height:1.45}input{width:100%;height:42px;padding:0 13px;border-radius:10px;border:1px solid rgba(236,234,228,.18);background:#111317;color:#eceae4;font-size:14px;outline:none}input:focus{border-color:rgba(236,234,228,.55)}button{height:40px;border:0;border-radius:999px;background:#eceae4;color:#07080a;font-size:13.5px;font-weight:600;cursor:pointer}button:hover{background:#fff}.err{font-size:12.5px;color:#e87373;min-height:18px}</style></head>
+<body><form id="f"><div class="mark" aria-hidden="true">V</div><h1>Verulam Demos</h1><p>Enter the password to view recorded Verulam instrument demos and benchmarks.</p><input id="p" type="password" placeholder="Password" autocomplete="current-password" autofocus required><button type="submit">Continue</button><div class="err" id="e" role="alert"></div></form>
 <script>
 const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const encode = a => btoa(String.fromCharCode(...new Uint8Array(a)));
@@ -36,15 +31,11 @@ async function controllingWorker() {
 document.getElementById('f').addEventListener('submit', async e => {
  e.preventDefault(); const error = document.getElementById('e'); error.textContent = ''; const button = e.target.querySelector('button'); button.disabled = true;
  try {
-  const response = await fetch('config.json', {cache:'no-store'});
-  if (!response.ok) throw new Error('Demo configuration unavailable');
-  const config = await response.json();
+  const config = await (await fetch('config.json', {cache:'no-store'})).json();
   const password = new TextEncoder().encode(document.getElementById('p').value);
   const material = await crypto.subtle.importKey('raw', password, 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(config.salt),iterations:config.iterations,hash:'SHA-256'},material,{name:'AES-GCM',length:256},true,['decrypt']);
-  const manifest = await fetch('manifest.bin',{cache:'no-store'});
-  if (!manifest.ok) throw new Error('Demo contents unavailable');
-  const encrypted = new Uint8Array(await manifest.arrayBuffer());
+  const key = await crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(config.salt),iterations:600000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},true,['decrypt']);
+  const encrypted = new Uint8Array(await (await fetch('manifest.bin',{cache:'no-store'})).arrayBuffer());
   try { await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},key,encrypted.slice(12)); } catch (_) { error.textContent = 'Incorrect password'; return; }
   const raw = encode(await crypto.subtle.exportKey('raw',key));
   let worker;
